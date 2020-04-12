@@ -82,6 +82,31 @@ There are several optional parameters:
 * isSigned: (string) either _"true"_ or _"false"_ if the register's value is signed
 * enum: specifies the enumeration that this register should map to. If not specified, assume the register is numeric.
 
+Many configuration registers are only 1 bit wide, which is the default width if not specified. The offset value only needs to be specified if you need to skip over an unused/reserved bit; otherwise, it will automatically increment. Make sure to create the register values in order from LSB to MSB.
+
+Consequently, many registers are quite concise to define. Consider the [INT1_CFG register from the LIS3DH accelerometer](https://www.st.com/resource/en/datasheet/lis3dh.pdf#page=41):
+| 7   | 6  | 5    | 4    | 3    | 2    | 1    | 0    |
+|-----|----|------|------|------|------|------|------|
+| AOI | 6D | ZHIE | ZLIE | YHIE | YLIE | XHIE | XLIE |
+
+All the bits in the register can be specified quite briefly so long as they are written starting with the least-significant bit:
+```javascript
+"int1Cfg" : {
+    "address": "0x30",
+    "values" : {
+        "enableXLowEvent" : {},
+        "enableXHighEvent" : {},
+        "enableYLowEvent" : {},
+        "enableYHighEvent" : {},
+        "enableZLowEvent" : {},
+        "enableZHighEvent" : {},
+        "enable6D" : {},
+        "andOrInterruptEvents" : {}
+    }
+}
+```
+
+
 ### Enumerations
 One of the most powerful features of RegisterGenerator is that it can automatically generate enumerations, which are commonly found in datasheets. 
 
@@ -174,7 +199,9 @@ Here, both AGAIN and ATIME must be specified according to the list of values giv
 
 Typical libraries either require the user to know the integer representation of these values (forcing them to write hard-to-read code like `sensor.atime = 3`), or the library tries to convert a user-supplied value (leading to undefined behavior if the user were to write something like `sensor.atime = 350`).
 
-RegisterGenerator will create (optionally publicly-visible) strongly-typed enumerations, allowing the user to write consistent code like `Sensor.AlsTime = AlsTime.Time_400ms"`). 
+RegisterGenerator will create (optionally publicly-visible) strongly-typed enumerations, allowing the user to write consistent code like `Sensor.AlsTime = AlsTime.Time_400ms`, while matching the naming conventions of their programming language.
+
+Enum values are dictionary entries where the key is the enum value name, and the value is the corresponding integer that ought to be assigned to the register. If this value is null, RegisterGenerator will automatically calculate this value sequentially, starting from 0.
 
 Here's the corresponding RegisterGenerator code for the above table:
 ```javascript
