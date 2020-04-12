@@ -66,21 +66,22 @@ Each register is created in the top-level object by creating a dictionary with t
 The value of the key is an object with required properties:
 * address (string): the hex representation (e.g., "0x24") of the address of the register.
 * **width** (integer) the number of bits in the register if the register should be accessed whole, _or_ a **values** object if bits (or groups of bits) in the register should be accessed individually. 
+
 There are optional parameters:
 * **access**: (string) either _"write"_ or _"read"_ if the register is write-only or read-only _(if not specified, assume read-write)_
 * **isSigned**: (string) either _"true"_ or _"false"_ if the register should be interpretted as a signed or unsigned value (if not specified, assume unsigned). Specifying this property only makes sense if the register is accessed directly, without a **values** field.
-* isBigEndian: (string) either _"true"_ or _"false"_ if the register stores data in a big-endian format. Specifying this property only makes sense if the register is accessed directly and has a width greater than 8 bits. If not specified, assume false.
-* offset: (string) the number of bits offset from the right to access this register. For example, if a 12-bit register is left-aligned inside a 16-bit container, specify "4". If not specified, assume 0.
+* **isBigEndian**: (string) either _"true"_ or _"false"_ if the register stores data in a big-endian format. Specifying this property only makes sense if the register is accessed directly and has a width greater than 8 bits. If not specified, assume false.
+* **offset**: (string) the number of bits offset from the right to access this register. For example, if a 12-bit register is left-aligned inside a 16-bit container, specify "4". If not specified, assume 0.
 
 ### Register values
 While some registers (such as a 12-bit output data register from a sensor) are accessed whole, many configuration registers are broken into individual bits (or multi-bit enumerations). If this is the case, the register should specify a "values" object consisting of the required parameter:
 * name: (string) the name of the value. This should follow the same guidelines as above.
 
 There are several optional parameters:
-* offset: (int) the number of bits, from the right, that this register value should be offset. If not specified, this is calculated automatically.
-* width: (int) the width of the register value, in bits. If not specified, assume 1.
-* isSigned: (string) either _"true"_ or _"false"_ if the register's value is signed
-* enum: specifies the enumeration that this register should map to. If not specified, assume the register is numeric.
+* **offset**: (int) the number of bits, from the right, that this register value should be offset. If not specified, this is calculated automatically.
+* **width**: (int) the width of the register value, in bits. If not specified, assume 1.
+* **isSigned**: (string) either _"true"_ or _"false"_ if the register's value is signed
+* **enum**: specifies the enumeration that this register should map to. If not specified, assume the register is numeric.
 
 Many configuration registers are only 1 bit wide, which is the default width if not specified. The offset value only needs to be specified if you need to skip over an unused/reserved bit; otherwise, it will automatically increment. Make sure to create the register values in order from LSB to MSB.
 
