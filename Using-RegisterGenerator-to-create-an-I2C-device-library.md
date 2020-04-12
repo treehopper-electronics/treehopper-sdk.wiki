@@ -83,7 +83,9 @@ There are several optional parameters:
 * enum: specifies the enumeration that this register should map to. If not specified, assume the register is numeric.
 
 ### Enumerations
-One of the most powerful features of RegisterGenerator is that it can automatically generate enumerations, which are commonly found in datasheets. Consider the Control register from the TSL2591:
+One of the most powerful features of RegisterGenerator is that it can automatically generate enumerations, which are commonly found in datasheets. 
+
+As an example, consider the [Control register from the AMS TSL2591](https://ams.com/documents/20143/36005/TSL2591_DS000338_6-00.pdf#page=12):
 <table>
 <thead>
 <tr>
@@ -168,3 +170,49 @@ One of the most powerful features of RegisterGenerator is that it can automatica
 </tr>
 </tbody>
 </table>
+Here, both AGAIN and ATIME must be specified according to the list of values given in the datasheet.
+
+Typical libraries either require the user to know the integer representation of these values (forcing them to write hard-to-read code like `sensor.atime = 3`), or the library tries to convert a user-supplied value (leading to undefined behavior if the user were to write something like `sensor.atime = 350`).
+
+RegisterGenerator will create (optionally publicly-visible) strongly-typed enumerations, allowing the user to write consistent code like `Sensor.AlsTime = AlsTime.Time_400ms"`). 
+
+Here's the corresponding RegisterGenerator code for the above table:
+```javascript
+"config" : {
+    "address" : "0xA1",
+    "access" : "write",
+    "values" : {
+        "alsTime" : {
+          "width": "3",
+          "enum": {
+            "isPublic": "true",
+            "values": {
+              "Time_100ms": null,
+              "Time_200ms": null,
+              "Time_300ms": null,
+              "Time_400ms": null,
+              "Time_500ms": null,
+              "Time_600ms": null
+            }
+          }
+        },
+
+        "alsGain" : {
+            "width" : 2,
+          "enum": {
+            "isPublic" : "true",
+            "values": {
+              "Low": null,
+              "Medium": null,
+              "High": null,
+              "Max": null
+            }
+          }
+        }, 
+
+        "systemReset" : {
+            "offset" : 7
+        }
+    }
+}
+```
