@@ -105,7 +105,7 @@ All the bits in the register can be specified quite briefly so long as they are 
     }
 }
 ```
-
+_(Here, we are using expanded names to make the generated registers more readable)_
 
 ### Enumerations
 One of the most powerful features of RegisterGenerator is that it can automatically generate enumerations, which are commonly found in datasheets. 
