@@ -1,0 +1,170 @@
+Writing libraries for I2C devices has traditionally ranged from mildly annoying to downright frustrating. Many modern peripheral ICs have dozens of configuration registers that must be set up precisely, and while some of these configuration values are fixed for most applications, these values can vary quite a bit depending on the user's goals. Most command/configuration register values are only a couple bits wide, so they are packed together in single registers, which means library code must carefully pack and unpack these bits when writing and reading these configuration registers.
+
+Existing libraries are hand-written in an ad-hoc fashion to initialize these peripherals in a reasonable state, and provide some basic control over settings. If the user needs to use the sensor in a different fashion, they may be required to edit the library or manually issue I2C commands to the sensor to change the operating modes.
+
+Treehopper libraries are designed to initialize to reasonable defaults while also providing as much control as possible to the end user. This means libraries could have dozens of properties, many of which are enumerations, exposed to the end user which all must be juggled by the library.
+
+To add insult to injury, these libraries should always be ported to each language Treehopper supports: C#, Python, Java, and C++.
+
+RegisterGenerator is a small C# utility located in the treehopper-sdk repo used to automatically generate register access code for I2C devices. The utility will parse JSON-formatted configuration structures located in the Libraries folder and process them through templates found in the Templates folder (one for C#, one for C++, one for Python, and one for Java). 
+
+This utility is not a magic bullet: register configuration files must be written by hand from information in the datasheet, and only _register access code_ is generated. It is up to the library author to create the user-facing interface to the library, which should conform to the language features and conventions.
+
+This page summarizes how to use the RegisterGenerator utility to create these libraries.
+
+# Building the tool
+RegisterGenerator is located in the root of the treehopper-sdk source tree. Inside, you'll find a sln/csproj you can open with standard .NET tooling to build the application. The application targets the Console Application .NET Framework 4.6 tooling, so you can use Visual Studio on Windows or Mono on Linux or macOS to build and run this tool.
+
+# Overall workflow
+RegisterGenerator processes register configuration files, in JSON format, and outputs C#, Java, C++, and Python files in their appropriate places in the source tree. The input and output directories are hard-coded inside the tool. The tool scans the treehopper-sdk\RegisterGenerator\Libraries folder for input JSON files to process, and creates outputs in the following directories:
+* treehopper-sdk\C++\API\inc\Libraries
+* treehopper-sdk\Java\api\treehopper.libraries\src\main\java\io\treehopper\libraries
+* treehopper-sdk\NET\API\Treehopper.Libraries
+* treehopper-sdk\Python\treehopper\libraries
+
+The input and output directory structure must match; for example, **treehopper-sdk\RegisterGenerator\Libraries\IO\Adc\Ads1115.json** will get rendered to
+* treehopper-sdk\C++\API\inc\Libraries\Libraries\IO\Adc\Ads1115Registers.h
+* treehopper-sdk\Java\api\treehopper.libraries\src\main\java\io\treehopper\libraries\io\adc\ads1115\Ads1115Registers.java
+* treehopper-sdk\NET\API\Treehopper.Libraries\IO\Adc\Ads1115.generated.cs
+* treehopper-sdk\Python\treehopper\libraries\io\adc\ads1115_registers.py
+
+Note that the tool automatically formats the file name and directory structure using the conventions of each language.
+
+Once built, you can invoke the tool on the command line, with the location of the treehopper-sdk repo you'd like to process as the only argument: 
+`PS> RegisterGenerator.exe C:\git\treehopper-sdk`
+(This command line argument can also be set up in the project properties so you can invoke the tool from Visual Studio)
+
+# Writing a new RegisterGenerator-processed library
+If you'd like to write a new library for an I2C device using RegisterGenerator, there are three steps:
+1. Creating the JSON configuration file containing the register set for the device
+2. Generating the register access code using RegisterGenerator
+3. Writing libraries that call into this code and provide a user-facing interface to the device.
+
+## Creating the JSON file
+The syntax is designed for brevity; many properties can be omitted to automatically substitute with reasonable defaults. The easiest way to learn the syntax is to study existing configuration files and adapt them to your needs. In case this documentation falls behind the code base, the best way to see how different properties are used is by studying **Register.cs** and **Value.cs** inside the root directory of RegisterGenerator (_not_ **Registers.cs** in the Templates folder).
+ 
+### Top-most object
+Each JSON config file starts with a top-level object with global configuration parameters
+
+### Registers
+A register is a logical grouping of one or more register values contained in one (or sometimes more than one) byte. 
+
+Each register is created in the top-level object by creating a dictionary with the key equal to the register's name:
+```javascript
+{
+   "multiRegisterAccess": "true",
+   "registers" : {
+     "enable": {...}, // create a register named "enable"
+     "config": {...}, // create a register named "config"
+     "dataX": {...},  // create a register named "dataX"
+     ...
+   }
+}
+```
+**A note about naming:** Some vendors have notoriously cryptic names for registers, values, and enumerations in their documentation. Paradoxically, we want RegisterGenerator to produce register APIs that are both consistent with the datasheet, but also easy to read. To this, register names should be consistent with the datasheet unless the name is awkwardly cryptic. If a datasheet has reasonable register abbreviated names like "Config," "Pwr," "En," and "DatX," you should use these names. Some datasheets use full names in the textual documentation, but abbreviated names in register tables. We always prefer full names. If the datasheet only contains cryptic names like "InUThs" and "Cmq" those register names should be replaced with "InterruptUpperThreshold" or "ComparatorQueue" respectively. These expanded names may not be directly found in the datasheet; it's good practice to add a comment in the JSON file in case there is any question about the name. Avoid renaming registers completely to suit your preferences; for example, do not rename "TRIS_A" to "IODirectionPortA."
+
+The value of the key is an object with required properties:
+* address (string): the hex representation (e.g., "0x24") of the address of the register.
+* **width** (integer) the number of bits in the register if the register should be accessed whole, _or_ a **values** object if bits (or groups of bits) in the register should be accessed individually. 
+There are optional parameters:
+* **access**: (string) either _"write"_ or _"read"_ if the register is write-only or read-only _(if not specified, assume read-write)_
+* **isSigned**: (string) either _"true"_ or _"false"_ if the register should be interpretted as a signed or unsigned value (if not specified, assume unsigned). Specifying this property only makes sense if the register is accessed directly, without a **values** field.
+* isBigEndian: (string) either _"true"_ or _"false"_ if the register stores data in a big-endian format. Specifying this property only makes sense if the register is accessed directly and has a width greater than 8 bits. If not specified, assume false.
+* offset: (string) the number of bits offset from the right to access this register. For example, if a 12-bit register is left-aligned inside a 16-bit container, specify "4". If not specified, assume 0.
+
+### Register values
+While some registers (such as a 12-bit output data register from a sensor) are accessed whole, many configuration registers are broken into individual bits (or multi-bit enumerations). If this is the case, the register should specify a "values" object consisting of the required parameter:
+* name: (string) the name of the value. This should follow the same guidelines as above.
+
+There are several optional parameters:
+* offset: (int) the number of bits, from the right, that this register value should be offset. If not specified, this is calculated automatically.
+* width: (int) the width of the register value, in bits. If not specified, assume 1.
+* isSigned: (string) either _"true"_ or _"false"_ if the register's value is signed
+* enum: specifies the enumeration that this register should map to. If not specified, assume the register is numeric.
+
+### Enumerations
+One of the most powerful features of RegisterGenerator is that it can automatically generate enumerations, which are commonly found in datasheets. Consider the Control register from the TSL2591:
+<table>
+<thead>
+<tr>
+<th>Fields</th>
+<th>Bits</th>
+<th colspan="2">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SRESET</td>
+<td>7</td>
+<td colspan="2">System reset. When asserted, the device will reset equivalent to a power-on reset. SRESET is self-clearing.</td>
+</tr>
+<tr>
+<td>Reserved</td>
+<td>6</td>
+<td colspan="2">Reserved. Write as 0.</td>
+</tr>
+<tr>
+<td rowspan="6">AGAIN</td>
+<td rowspan="6">5:4</td>
+<td colspan="2">ALS gain sets the gain of the internal integration amplifiers for both photodiode channels.</td>
+</tr>
+<tr>
+<td><strong>FIELD VALUE</strong></td>
+<td><strong>DESCRIPTION</strong></td>
+</tr>
+<tr>
+<td>00</td>
+<td>Low gain mode</td>
+</tr>
+<tr>
+<td>01</td>
+<td>Medium gain mode</td>
+</tr>
+<tr>
+<td>10</td>
+<td>High gain mode</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Maximum gain mode</td>
+</tr>
+<tr>
+<td>Reserved</td>
+<td>3</td>
+<td colspan="2">Reserved. Write as 0.</td>
+</tr>
+<tr>
+<td rowspan="8">ATIME</td>
+<td rowspan="8">2:0</td>
+<td colspan="2">ALS time sets the internal ADC integration time for both photodiode channels.</td>
+</tr>
+<tr>
+<td><strong>FIELD VALUE</strong></td>
+<td><strong>INTEGRATION TIME</strong></td>
+</tr>
+<tr>
+<td>000</td>
+<td>100 ms</td>
+</tr>
+<tr>
+<td>001</td>
+<td>200 ms</td>
+</tr>
+<tr>
+<td>010</td>
+<td>300 ms</td>
+</tr>
+<tr>
+<td>011</td>
+<td>400 ms</td>
+</tr>
+<tr>
+<td>100</td>
+<td>500 ms</td>
+</tr>
+<tr>
+<td>101</td>
+<td>600 ms</td>
+</tr>
+</tbody>
+</table>
