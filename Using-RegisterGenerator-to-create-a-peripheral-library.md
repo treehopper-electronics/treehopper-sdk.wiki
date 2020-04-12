@@ -1,12 +1,12 @@
-Writing libraries for I2C devices has traditionally ranged from mildly annoying to downright frustrating. Many modern peripheral ICs have dozens of configuration registers that must be set up precisely, and while some of these configuration values are fixed for most applications, these values can vary quite a bit depending on the user's goals. Most command/configuration register values are only a couple bits wide, so they are packed together in single registers, which means library code must carefully pack and unpack these bits when writing and reading these configuration registers.
+Writing libraries for peripherals has traditionally ranged from mildly annoying to downright frustrating. Many modern peripheral ICs have dozens of configuration registers that must be set up precisely, and while some of these configuration values are fixed for most applications, these values can vary quite a bit depending on the user's goals. Most command/configuration register values are only a couple bits wide, so they are packed together in single registers, which means library code must carefully pack and unpack these bits when writing and reading these configuration registers.
 
-Existing libraries are hand-written in an ad-hoc fashion to initialize these peripherals in a reasonable state, and provide some basic control over settings. If the user needs to use the sensor in a different fashion, they may be required to edit the library or manually issue I2C commands to the sensor to change the operating modes.
+Existing libraries are hand-written in an ad-hoc fashion to initialize these peripherals in a reasonable state, and provide some basic control over settings. If the user needs to use the sensor in a different fashion, they may be required to edit the library or manually issue commands to the sensor to change the operating modes.
 
 Treehopper libraries are designed to initialize to reasonable defaults while also providing as much control as possible to the end user. This means libraries could have dozens of properties, many of which are enumerations, exposed to the end user which all must be juggled by the library.
 
 To add insult to injury, these libraries should always be ported to each language Treehopper supports: C#, Python, Java, and C++.
 
-RegisterGenerator is a small C# utility located in the treehopper-sdk repo used to automatically generate register access code for I2C devices. The utility will parse JSON-formatted configuration structures located in the Libraries folder and process them through templates found in the Templates folder (one for C#, one for C++, one for Python, and one for Java). 
+RegisterGenerator is a small C# utility located in the treehopper-sdk repo used to automatically generate register access code for peripheral devices. The utility will parse JSON-formatted configuration structures located in the Libraries folder and process them through templates found in the Templates folder (one for C#, one for C++, one for Python, and one for Java). 
 
 This utility is not a magic bullet: register configuration files must be written by hand from information in the datasheet, and only _register access code_ is generated. It is up to the library author to create the user-facing interface to the library, which should conform to the language features and conventions.
 
@@ -242,5 +242,25 @@ Here's the corresponding RegisterGenerator code for the above table:
             "offset" : 7
         }
     }
+}
+```
+## Generating the register access code
+Once you've written the JSON config file, you can run the RegisterGenerator tool following the directions above. You will find new generated source files in the source tree, ready to be consumed by your library.
+
+## Creating the library
+With the register access code generated, you can now create a public class for your device. Generally, this class will take an instance of an I2C or SPI interface, with other device-specific parameters.
+The generated register set can be constructed with a reference to an IRegisterManagerAdapter that handles the actual communication. The SMBusRegisterManagerAdapter class provides a suitable implementation for most I2C devices, but if your device uses a non-standard mechanism for accessing registers (or uses an alternative interface, such as SPI), you'll need to provide an implementation of this interface.
+
+As an example, here is the C# constructor for the Adxl345 accelerometer:
+```csharp
+public Adxl345(I2C i2c, bool altAddressPin = false, int rate = 100)
+{
+    _dev = new SMBusDevice((byte)(!altAddressPin ? 0x1D : 0x53), i2c, rate);
+    registers = new Adxl345Registers(new SMBusRegisterManagerAdapter(_dev));
+    registers.powerCtl.sleep = 0;
+    registers.powerCtl.measure = 1;
+    registers.dataFormat.range = 0x00;
+    registers.dataFormat.fullRes = 1;
+    Task.Run(() => registers.writeRange(registers.powerCtl, registers.dataFormat)).Wait();
 }
 ```
